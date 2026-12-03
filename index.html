@@ -33,15 +33,18 @@
     <!-- BỘ LỌC TÌM KIẾM -->
     <div class="p-4 md:p-6 border-b bg-slate-50">
       <div class="flex flex-col md:flex-row gap-3">
-        <input type="text" id="searchInput" onkeyup="filterData()" placeholder="🔍 Tìm kiếm tên bệnh, triệu chứng..." 
+        <input type="text" id="searchInput" oninput="filterData()" placeholder="🔍 Tìm tên bệnh, triệu chứng, mã ICD-10 (gõ có dấu hoặc không dấu)..."
                class="flex-1 p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-sm">
-        
+
         <select id="categoryFilter" onchange="filterData()" class="p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-sm">
           <option value="ALL">Tất cả chuyên khoa</option>
           <option value="Nội tiết">Khoa Nội tiết</option>
           <option value="Tim mạch">Khoa Tim mạch</option>
+          <option value="Thần kinh">Khoa Thần kinh</option>
           <option value="Tiêu hóa - Gan mật">Khoa Gan mật</option>
           <option value="Thận - Tiết niệu">Khoa Thận - Tiết niệu</option>
+          <option value="Hô hấp">Khoa Hô hấp</option>
+          <option value="Cơ xương khớp">Khoa Cơ xương khớp</option>
         </select>
       </div>
     </div>
@@ -49,7 +52,15 @@
     <!-- DANH SÁCH BỆNH -->
     <div class="p-4 md:p-6">
       <div id="diseaseGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      <p id="emptyState" class="hidden text-center text-sm text-slate-500 py-8">Không tìm thấy bệnh phù hợp. Vui lòng thử từ khóa khác.</p>
     </div>
+
+    <!-- LƯU Ý CHUNG -->
+    <footer class="px-4 md:px-6 py-4 border-t bg-slate-50 text-[11px] md:text-xs text-slate-500 leading-relaxed">
+      Thông tin trên trang mang tính hướng dẫn, giáo dục sức khỏe; được biên soạn theo các Hướng dẫn chẩn đoán và điều trị do Bộ Y tế ban hành và mã bệnh ICD-10 theo Thông tư 06/2026/TT-BYT.
+      <b>Không thay thế chỉ định của bác sĩ điều trị.</b> Cấp cứu: gọi <b class="text-red-600">115</b>.
+      <span id="lastUpdated"></span>
+    </footer>
   </div>
 
   <!-- MODAL XEM CHI TIẾT -->
@@ -58,6 +69,7 @@
       <div class="p-5 border-b sticky top-0 bg-white z-10 flex justify-between items-start">
         <div>
           <span id="mCategory" class="text-xs font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2 py-0.5 rounded"></span>
+          <span id="mIcd" class="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded ml-1"></span>
           <h2 id="mName" class="text-xl md:text-2xl font-bold text-slate-800 mt-1"></h2>
         </div>
         <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-2xl font-bold p-1">&times;</button>
@@ -84,6 +96,10 @@
           <h3 class="font-bold text-red-700 mb-1">🚨 5. Cảnh báo cấp cứu</h3>
           <p id="mEmergency" class="text-red-800 font-medium leading-relaxed"></p>
         </div>
+        <div class="border-t pt-3 text-xs text-slate-500 leading-relaxed">
+          <p><b class="text-slate-600">📚 Căn cứ chuyên môn:</b> <span id="mRef"></span></p>
+          <p class="mt-1">Thông tin mang tính hướng dẫn chung, không thay thế chỉ định của bác sĩ điều trị.</p>
+        </div>
       </div>
 
       <div class="p-4 border-t bg-slate-50 flex gap-3">
@@ -94,11 +110,199 @@
   </div>
 
   <script>
+    // Ngày cập nhật nội dung (sửa mỗi lần Hội đồng chuyên môn duyệt lại)
+    const LAST_UPDATED = "01/12/2026";
+
+    /* ======================================================================
+       DỮ LIỆU BỆNH
+       - KHÔNG đổi "id" của bệnh đã in QR (tieu-duong, tim-mach, xot-gan, suy-than):
+         mã QR dán ở cửa phòng khám trỏ tới ?id=... nên đổi id sẽ làm QR cũ hỏng.
+       - "category" phải trùng đúng một <option value="..."> trong bộ lọc.
+       - Xuống dòng trong nội dung dùng \n ; không dùng dấu " bên trong chuỗi (dùng “ ”).
+       ====================================================================== */
     const diseases = [
-      { id: "tieu-duong", name: "Bệnh Tiểu Đường (Đái Tháo Đường)", category: "Nội tiết", overview: "Rối loạn chuyển hóa mãn tính...", symptoms: "Khát nước, tiểu đêm, mệt mỏi...", care: "• Chế độ ăn giảm tinh bột.\n• Vận động 30 phút/ngày.", timeline: "Tái khám 1 tháng/lần.", emergency: "Lơ mơ, ngất xỉu, hạ đường huyết.", department: "Khoa Nội Tiết" },
-      { id: "tim-mach", name: "Bệnh Tim Mạch & Huyết Áp Cao", category: "Tim mạch", overview: "Tăng áp lực máu lên thành động mạch...", symptoms: "Đau ngực, hoa mắt, chóng mặt...", care: "• Ăn nhạt (<5g muối/ngày).\n• Không hút thuốc.", timeline: "Tái khám 1 tháng/lần.", emergency: "Đau ngực dữ dội kéo dài >15 phút.", department: "Khoa Tim Mạch" },
-      { id: "xot-gan", name: "Bệnh Về Gan (Viêm Gan / Xơ Gan)", category: "Tiêu hóa - Gan mật", overview: "Tổn thương tế bào gan...", symptoms: "Vàng da, vàng mắt, nước tiểu sẫm...", care: "• Kiêng hoàn toàn rượu bia.", timeline: "Siêu âm 3-6 tháng/lần.", emergency: "Nôn ra máu, đi ngoài phân đen.", department: "Khoa Tiêu Hóa" },
-      { id: "suy-than", name: "Bệnh Suy Thận Mạn", category: "Thận - Tiết niệu", overview: "Suy giảm chức năng lọc...", symptoms: "Phù chân, nước tiểu có bọt...", care: "• Ăn nhạt, kiểm soát nước uống.", timeline: "Theo dõi chỉ số Creatinine hàng tháng.", emergency: "Khó thở dữ dội, không tiểu được.", department: "Khoa Thận" }
+      // ---------------- NỘI TIẾT ----------------
+      {
+        id: "tieu-duong",
+        name: "Đái Tháo Đường Típ 2 (Tiểu đường)",
+        category: "Nội tiết",
+        icd: "E11",
+        department: "Khoa Nội tiết",
+        overview: "Bệnh rối loạn chuyển hóa mạn tính, đường huyết tăng cao do cơ thể đề kháng insulin và tụy tiết insulin giảm dần. Bệnh tiến triển âm thầm, nhiều người không có triệu chứng khi được phát hiện.\nChẩn đoán khi có 1 trong các tiêu chí: đường huyết lúc đói ≥ 7,0 mmol/L; đường huyết 2 giờ sau nghiệm pháp uống 75 g glucose ≥ 11,1 mmol/L; HbA1c ≥ 6,5%; hoặc đường huyết bất kỳ ≥ 11,1 mmol/L kèm triệu chứng điển hình. Nếu không có triệu chứng rõ, cần xét nghiệm lần hai để khẳng định.",
+        symptoms: "• Khát nhiều, uống nhiều, tiểu nhiều (cả ban đêm)\n• Mệt mỏi, sụt cân không rõ lý do\n• Nhìn mờ, vết thương lâu lành, hay nhiễm trùng da, tiết niệu\n• Tê bì, kiến bò ở bàn chân\n• Nhiều người không có triệu chứng – chỉ phát hiện qua xét nghiệm",
+        care: "• Dùng thuốc/insulin đúng đơn, đúng giờ; không tự ý ngừng hoặc đổi liều.\n• Ăn: giảm tinh bột tinh chế, đồ ngọt, nước ngọt; tăng rau xanh; ăn đúng bữa, chia bữa đều.\n• Vận động ít nhất 150 phút/tuần (ví dụ 30 phút/ngày, 5 ngày/tuần); tránh ngồi lâu.\n• Giữ cân nặng hợp lý; bỏ thuốc lá, hạn chế rượu bia.\n• Tự theo dõi đường huyết tại nhà theo hướng dẫn và ghi sổ.\n• Chăm sóc bàn chân hằng ngày: rửa, lau khô, kiểm tra vết xước, đi giày dép vừa chân.\n• Mục tiêu thường gặp: HbA1c < 7% (bác sĩ sẽ điều chỉnh theo từng người).",
+        timeline: "• Bệnh mạn tính, cần điều trị và theo dõi lâu dài.\n• Tái khám theo lịch hẹn (thường mỗi tháng khi lĩnh thuốc).\n• HbA1c: mỗi 3 tháng khi chưa đạt mục tiêu hoặc mới chỉnh thuốc; khi ổn định có thể 6 tháng/lần.\n• Ít nhất mỗi năm 1 lần: khám mắt (soi đáy mắt), xét nghiệm chức năng thận và albumin niệu, mỡ máu, khám bàn chân.",
+        emergency: "• Hạ đường huyết: run tay, vã mồ hôi, đói cồn cào, hồi hộp, lú lẫn → nếu còn tỉnh, uống ngay nước đường hoặc nước hoa quả (khoảng 15–20 g đường), kiểm tra lại sau 15 phút.\n• Lơ mơ, co giật, ngất, không ăn uống được.\n• Đường huyết rất cao kèm khát dữ dội, nôn, thở nhanh, đau bụng.\n• Vết loét bàn chân sưng nóng đỏ, chảy mủ, sốt.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán và điều trị đái tháo đường típ 2 – QĐ 5481/QĐ-BYT ngày 30/12/2020 (sửa đổi, bổ sung tại QĐ 1353/QĐ-BYT ngày 23/02/2021)."
+      },
+
+      // ---------------- TIM MẠCH ----------------
+      {
+        id: "tim-mach",
+        name: "Tăng Huyết Áp (Cao huyết áp)",
+        category: "Tim mạch",
+        icd: "I10",
+        department: "Khoa Tim mạch",
+        overview: "Tăng huyết áp là khi huyết áp tâm thu ≥ 140 mmHg và/hoặc huyết áp tâm trương ≥ 90 mmHg khi đo tại cơ sở y tế đúng quy trình; nếu tự đo tại nhà, ngưỡng chẩn đoán là ≥ 135/85 mmHg.\nKhoảng 90% trường hợp không rõ nguyên nhân. Bệnh thường không có triệu chứng nhưng gây biến chứng nặng: đột quỵ, nhồi máu cơ tim, suy tim, suy thận.",
+        symptoms: "• Đa số không có triệu chứng – chỉ phát hiện khi đo huyết áp\n• Có thể: đau đầu vùng gáy, chóng mặt, hoa mắt, ù tai\n• Hồi hộp, mệt mỏi, khó ngủ\n• Chảy máu cam, nhìn mờ (khi huyết áp rất cao)",
+        care: "• Uống thuốc hạ áp đều đặn hằng ngày, kể cả khi huyết áp đã về bình thường; không tự ý ngừng thuốc.\n• Ăn nhạt: dưới 5 g muối/ngày (khoảng 1 thìa cà phê), hạn chế nước mắm, đồ kho mặn, mì gói, đồ hộp.\n• Tăng rau, quả; hạn chế mỡ động vật.\n• Vận động vừa sức 30–60 phút mỗi ngày (đi bộ nhanh, đạp xe…).\n• Giảm cân nếu thừa cân; bỏ thuốc lá; hạn chế rượu bia.\n• Tự đo huyết áp tại nhà, ghi sổ và mang theo khi tái khám.\n• Mục tiêu chung: < 140/90 mmHg (có thể thấp hơn theo chỉ định của bác sĩ).",
+        timeline: "• Bệnh mạn tính, điều trị lâu dài, thường suốt đời.\n• Mục tiêu: đưa huyết áp về đích trong 1–3 tháng đầu điều trị.\n• Tái khám theo hẹn (thường mỗi tháng khi lĩnh thuốc); khi ổn định bác sĩ có thể giãn lịch.\n• Ít nhất mỗi năm: xét nghiệm đường huyết, mỡ máu, chức năng thận, nước tiểu, điện tim.",
+        emergency: "• Huyết áp ≥ 180/110 mmHg kèm đau đầu dữ dội, đau ngực, khó thở hoặc nhìn mờ.\n• Méo miệng, yếu/liệt tay chân một bên, nói khó (dấu hiệu đột quỵ).\n• Đau ngực dữ dội kéo dài trên 15 phút, vã mồ hôi.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu. Không tự ý uống thêm nhiều thuốc hạ áp để hạ nhanh.",
+        ref: "Hướng dẫn chẩn đoán và điều trị tăng huyết áp – QĐ 3192/QĐ-BYT ngày 31/8/2010; Hướng dẫn chẩn đoán, điều trị và quản lý một số bệnh không lây nhiễm tại trạm y tế xã – QĐ 5904/QĐ-BYT ngày 20/12/2019."
+      },
+      {
+        id: "suy-tim",
+        name: "Suy Tim",
+        category: "Tim mạch",
+        icd: "I50",
+        department: "Khoa Tim mạch",
+        overview: "Suy tim là tình trạng tim không bơm đủ máu để đáp ứng nhu cầu của cơ thể, thường do tăng huyết áp, bệnh mạch vành, bệnh van tim hoặc bệnh cơ tim. Bác sĩ phân loại suy tim theo phân suất tống máu (EF) và mức độ triệu chứng (NYHA I–IV) để chọn điều trị.\nTuân thủ điều trị giúp giảm số lần nhập viện và kéo dài cuộc sống.",
+        symptoms: "• Khó thở khi gắng sức, về sau khó thở cả khi nghỉ\n• Khó thở khi nằm, phải kê cao gối hoặc ngồi dậy để thở\n• Phù chân, mắt cá; tăng cân nhanh do giữ nước\n• Mệt mỏi, giảm sức vận động; ho khan về đêm",
+        care: "• Uống thuốc đúng, đủ; không tự ý ngừng thuốc kể cả khi thấy khỏe.\n• Ăn nhạt theo hướng dẫn; uống nước theo lượng bác sĩ cho phép.\n• Cân nặng mỗi sáng (sau khi đi tiểu, trước khi ăn) và ghi lại.\n• Vận động nhẹ nhàng, đều đặn theo khả năng; tập phục hồi chức năng tim nếu được chỉ định.\n• Bỏ thuốc lá, không uống rượu bia.\n• Tiêm phòng cúm hằng năm theo tư vấn của bác sĩ.\n• Không tự dùng thuốc giảm đau chống viêm (NSAID) hoặc thuốc không rõ nguồn gốc.",
+        timeline: "• Bệnh mạn tính, cần theo dõi lâu dài.\n• Sau mỗi đợt nằm viện: tái khám sớm trong 1–2 tuần.\n• Khi ổn định: tái khám theo hẹn (thường mỗi tháng); siêu âm tim và xét nghiệm (NT-proBNP, chức năng thận, điện giải) theo chỉ định.",
+        emergency: "• Khó thở dữ dội, phải ngồi dậy mới thở được; ho ra bọt hồng.\n• Đau ngực, ngất, tim đập rất nhanh hoặc không đều.\n• Tăng trên 2 kg trong 3 ngày hoặc phù tăng nhanh → báo bác sĩ ngay.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu khi khó thở nặng, đau ngực, ngất.",
+        ref: "Hướng dẫn chẩn đoán và điều trị suy tim cấp và mạn – QĐ 1857/QĐ-BYT ngày 05/7/2022."
+      },
+      {
+        id: "mach-vanh",
+        name: "Bệnh Mạch Vành Mạn (Thiếu máu cơ tim)",
+        category: "Tim mạch",
+        icd: "I25",
+        department: "Khoa Tim mạch",
+        overview: "Bệnh do các động mạch nuôi tim (động mạch vành) bị hẹp, thường do xơ vữa, làm cơ tim thiếu máu khi gắng sức. Bệnh có thể ổn định nhiều năm nhưng có nguy cơ chuyển thành nhồi máu cơ tim nếu không kiểm soát tốt các yếu tố nguy cơ: tăng huyết áp, đái tháo đường, rối loạn mỡ máu, hút thuốc lá.",
+        symptoms: "• Đau, tức, nặng ngực sau xương ức khi gắng sức hoặc xúc động; có thể lan lên cổ, hàm, vai, tay trái\n• Cơn đau thường kéo dài vài phút, đỡ khi nghỉ hoặc ngậm thuốc\n• Khó thở, mệt khi gắng sức\n• Người cao tuổi, người đái tháo đường có thể có triệu chứng không điển hình",
+        care: "• Uống thuốc đều (chống kết tập tiểu cầu, hạ mỡ máu…) theo đơn; không tự ý ngừng, đặc biệt sau khi đặt stent.\n• Luôn mang theo thuốc ngậm dưới lưỡi nếu được kê và biết cách dùng.\n• Bỏ hoàn toàn thuốc lá, thuốc lào.\n• Ăn ít mỡ động vật, ít muối; nhiều rau, cá.\n• Vận động đều đặn vừa sức; tránh gắng sức đột ngột, nhất là khi trời lạnh.\n• Kiểm soát tốt huyết áp, đường huyết, mỡ máu, cân nặng.",
+        timeline: "• Theo dõi và điều trị lâu dài.\n• Tái khám theo hẹn (thường mỗi tháng khi lĩnh thuốc); xét nghiệm mỡ máu sau khi chỉnh thuốc và định kỳ.\n• Điện tim, siêu âm tim, nghiệm pháp gắng sức… theo chỉ định của bác sĩ.",
+        emergency: "• Đau ngực dữ dội, kéo dài trên 15–20 phút, không đỡ khi nghỉ hoặc khi đã dùng thuốc ngậm.\n• Đau ngực kèm vã mồ hôi, khó thở, buồn nôn, choáng ngất.\n• Cơn đau xuất hiện cả khi nghỉ hoặc ngày càng dày hơn, nặng hơn.\n→ Gọi 115 ngay, không tự lái xe đến viện.",
+        ref: "Hướng dẫn chẩn đoán và điều trị hội chứng mạch vành mạn – QĐ 2248/QĐ-BYT ngày 19/5/2023."
+      },
+
+      // ---------------- THẦN KINH ----------------
+      {
+        id: "dot-quy",
+        name: "Đột Quỵ Não (Tai biến mạch máu não)",
+        category: "Thần kinh",
+        icd: "I60–I64",
+        department: "Khoa Thần kinh",
+        overview: "Đột quỵ xảy ra khi một vùng não bị thiếu máu do tắc mạch (nhồi máu não) hoặc do vỡ mạch máu (chảy máu não). Đây là cấp cứu: điều trị tái thông mạch càng sớm càng tốt (thuốc tiêu huyết khối thường trong 4,5 giờ đầu) quyết định khả năng hồi phục.\nNgười đã bị đột quỵ có nguy cơ tái phát cao nếu không điều trị dự phòng.",
+        symptoms: "Nhận biết sớm theo quy tắc B.E.F.A.S.T:\n• B – Mất thăng bằng, chóng mặt đột ngột\n• E – Nhìn mờ, mất thị lực đột ngột\n• F – Méo miệng, lệch mặt\n• A – Yếu, tê, liệt tay chân một bên\n• S – Nói khó, nói ngọng, không hiểu lời nói\n• T – Ghi nhớ giờ khởi phát, gọi cấp cứu ngay\n• Đau đầu dữ dội đột ngột (gợi ý chảy máu não)",
+        care: "• Uống thuốc dự phòng tái phát đúng đơn (chống kết tập tiểu cầu hoặc chống đông, hạ mỡ máu, hạ áp…).\n• Kiểm soát chặt huyết áp, đường huyết, mỡ máu; điều trị rung nhĩ nếu có.\n• Tập phục hồi chức năng sớm và kiên trì (vận động, nói, nuốt).\n• Phòng sặc: cho ăn ở tư thế ngồi thẳng, thức ăn mềm nếu nuốt khó.\n• Phòng loét, té ngã; xoay trở thường xuyên cho người phải nằm lâu.\n• Bỏ thuốc lá, hạn chế rượu bia, ăn nhạt.",
+        timeline: "• Giai đoạn cấp: điều trị nội trú.\n• Sau ra viện: tái khám theo hẹn (thường trong tháng đầu, sau đó mỗi 1–3 tháng).\n• Phục hồi chức năng tiến bộ nhiều nhất trong 3–6 tháng đầu; cần tập luyện lâu dài.\n• Điều trị dự phòng tái phát: lâu dài, theo chỉ định.",
+        emergency: "• Bất kỳ dấu hiệu B.E.F.A.S.T nào xuất hiện đột ngột – kể cả khi triệu chứng tự hết sau vài phút (cơn thiếu máu não thoáng qua).\n• Đau đầu dữ dội đột ngột, nôn, lơ mơ, co giật.\n→ Gọi 115 ngay, ghi lại giờ khởi phát. Không cạo gió, chích máu đầu ngón tay, không cho ăn uống hay tự cho uống thuốc.",
+        ref: "Hướng dẫn chẩn đoán và điều trị đột quỵ não – QĐ 3312/QĐ-BYT ngày 05/11/2024."
+      },
+
+      // ---------------- TIÊU HÓA - GAN MẬT ----------------
+      {
+        id: "xot-gan",
+        name: "Xơ Gan (Bệnh gan mạn tính)",
+        category: "Tiêu hóa - Gan mật",
+        icd: "K74 (K70.3: xơ gan do rượu)",
+        department: "Khoa Tiêu hóa",
+        overview: "Xơ gan là giai đoạn muộn của tổn thương gan kéo dài: mô gan bị thay thế bằng mô xơ làm gan giảm chức năng. Nguyên nhân thường gặp ở Việt Nam là viêm gan vi rút B, C và rượu bia; ngoài ra có gan nhiễm mỡ.\nXơ gan còn bù có thể ít triệu chứng; xơ gan mất bù có cổ trướng, xuất huyết tiêu hóa, hôn mê gan. Người xơ gan có nguy cơ ung thư gan cao nên cần tầm soát định kỳ.",
+        symptoms: "• Mệt mỏi, chán ăn, sụt cân, đầy bụng\n• Vàng da, vàng mắt, nước tiểu sẫm màu\n• Bụng to dần (cổ trướng), phù chân\n• Dễ chảy máu chân răng, bầm tím da; sao mạch, lòng bàn tay son\n• Ngủ gà, lú lẫn (dấu hiệu nặng)",
+        care: "• Kiêng hoàn toàn rượu bia.\n• Điều trị nguyên nhân: dùng thuốc kháng vi rút viêm gan B/C đúng chỉ định, không tự ngừng.\n• Ăn đủ đạm, chia nhiều bữa nhỏ, nên có bữa phụ buổi tối; ăn nhạt nếu có cổ trướng hoặc phù.\n• Không tự ý dùng thuốc nam, thuốc bổ, thuốc giảm đau chống viêm khi chưa hỏi bác sĩ.\n• Tiêm phòng viêm gan A, B (nếu chưa có miễn dịch) theo tư vấn.\n• Giữ đại tiện đều, tránh táo bón (giảm nguy cơ hôn mê gan).",
+        timeline: "• Bệnh mạn tính, theo dõi suốt đời.\n• Tái khám theo hẹn (thường 1–3 tháng/lần).\n• Siêu âm gan và xét nghiệm AFP mỗi 6 tháng để tầm soát ung thư gan.\n• Nội soi dạ dày – thực quản tầm soát giãn tĩnh mạch theo chỉ định.",
+        emergency: "• Nôn ra máu, đi ngoài phân đen như bã cà phê.\n• Lơ mơ, lú lẫn, nói lảm nhảm, ngủ li bì.\n• Bụng to nhanh kèm sốt, đau bụng.\n• Vàng da tăng nhanh, tiểu rất ít.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán, điều trị viêm gan vi rút B – QĐ 1740/QĐ-BYT ngày 16/6/2026; Hướng dẫn chẩn đoán và điều trị viêm gan vi rút C – QĐ 2855/QĐ-BYT ngày 25/9/2024; phác đồ điều trị xơ gan của Bệnh viện."
+      },
+      {
+        id: "viem-gan-b",
+        name: "Viêm Gan Vi Rút B Mạn Tính",
+        category: "Tiêu hóa - Gan mật",
+        icd: "B18.1",
+        department: "Khoa Tiêu hóa",
+        overview: "Bệnh nhiễm vi rút viêm gan B (HBV) kéo dài trên 6 tháng (HBsAg dương tính). Bệnh lây qua đường máu, quan hệ tình dục không an toàn và từ mẹ sang con; không lây qua ăn uống chung.\nNhiều người không có triệu chứng nhưng vi rút vẫn âm thầm gây xơ gan, ung thư gan. Bác sĩ dựa vào men gan (ALT), tải lượng vi rút (HBV DNA) và mức độ xơ hóa gan để quyết định có dùng thuốc kháng vi rút hay không.",
+        symptoms: "• Thường không có triệu chứng\n• Có thể mệt mỏi, chán ăn, tức nhẹ vùng hạ sườn phải\n• Đợt bùng phát: vàng da, vàng mắt, nước tiểu sẫm màu\n• Giai đoạn muộn: dấu hiệu xơ gan (bụng to, phù, xuất huyết)",
+        care: "• Nếu được kê thuốc kháng vi rút: uống đều mỗi ngày, cùng một giờ; tuyệt đối không tự ngừng thuốc (có thể bùng phát viêm gan nặng).\n• Kiêng rượu bia; không tự dùng thuốc nam, thuốc “bổ gan” không rõ nguồn gốc.\n• Người trong gia đình, bạn tình nên xét nghiệm và tiêm vắc xin viêm gan B nếu chưa có miễn dịch.\n• Không dùng chung dao cạo, bàn chải đánh răng, kim tiêm.\n• Phụ nữ mang thai nhiễm HBV: báo bác sĩ sớm để dự phòng lây truyền sang con.\n• Báo cho bác sĩ biết mình nhiễm viêm gan B khi điều trị bệnh khác (hóa trị, thuốc ức chế miễn dịch…).",
+        timeline: "• Cần theo dõi lâu dài, kể cả khi chưa phải dùng thuốc.\n• Đang dùng thuốc: xét nghiệm men gan mỗi 3–6 tháng; tải lượng vi rút theo chỉ định.\n• Chưa dùng thuốc: kiểm tra định kỳ mỗi 3–6 tháng theo hẹn.\n• Siêu âm gan (kèm AFP) mỗi 6 tháng ở người có nguy cơ ung thư gan (xơ gan, tuổi cao, gia đình có người ung thư gan…).",
+        emergency: "• Vàng da, vàng mắt tăng nhanh, mệt lả, nôn nhiều.\n• Lơ mơ, lú lẫn.\n• Nôn ra máu, đi ngoài phân đen.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán, điều trị viêm gan vi rút B – QĐ 1740/QĐ-BYT ngày 16/6/2026 (thay thế QĐ 3310/QĐ-BYT ngày 29/7/2019)."
+      },
+      {
+        id: "viem-gan-c",
+        name: "Viêm Gan Vi Rút C Mạn Tính",
+        category: "Tiêu hóa - Gan mật",
+        icd: "B18.2",
+        department: "Khoa Tiêu hóa",
+        overview: "Bệnh do vi rút viêm gan C (HCV), lây chủ yếu qua đường máu (dùng chung kim tiêm, dụng cụ xăm, truyền máu không an toàn…). Chẩn đoán khi xét nghiệm anti-HCV dương tính và có HCV RNA (hoặc kháng nguyên lõi HCVcAg) dương tính.\nHiện nay viêm gan C có thể chữa khỏi ở hầu hết người bệnh bằng thuốc kháng vi rút đường uống. Chưa có vắc xin phòng viêm gan C.",
+        symptoms: "• Phần lớn không có triệu chứng cho đến khi xơ gan\n• Có thể mệt mỏi, chán ăn, đầy bụng, đau nhẹ hạ sườn phải\n• Giai đoạn muộn: dấu hiệu xơ gan",
+        care: "• Uống thuốc đủ liệu trình, đúng giờ, không bỏ liều.\n• Báo bác sĩ tất cả thuốc đang dùng (kể cả thuốc nam, thực phẩm chức năng) để tránh tương tác thuốc.\n• Kiêng rượu bia.\n• Không dùng chung kim tiêm, dao cạo, bàn chải; quan hệ tình dục an toàn.\n• Khỏi bệnh không tạo miễn dịch – vẫn có thể nhiễm lại nếu tiếp tục phơi nhiễm.",
+        timeline: "• Liệu trình thuốc thường 12 tuần (một số trường hợp dài hơn theo chỉ định).\n• Tái khám, nhận thuốc theo hẹn trong thời gian điều trị.\n• Xét nghiệm HCV RNA 12 tuần sau khi kết thúc điều trị để xác nhận khỏi bệnh.\n• Người có xơ hóa gan nặng hoặc xơ gan: tiếp tục siêu âm bụng và AFP mỗi 3–6 tháng, kể cả sau khi đã khỏi vi rút.",
+        emergency: "• Vàng da, vàng mắt tăng nhanh, mệt lả.\n• Lơ mơ, lú lẫn.\n• Nôn ra máu, đi ngoài phân đen.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán và điều trị bệnh viêm gan vi rút C – QĐ 2855/QĐ-BYT ngày 25/9/2024."
+      },
+
+      // ---------------- THẬN - TIẾT NIỆU ----------------
+      {
+        id: "suy-than",
+        name: "Bệnh Thận Mạn (Suy thận mạn)",
+        category: "Thận - Tiết niệu",
+        icd: "N18",
+        department: "Khoa Thận",
+        overview: "Bệnh thận mạn là tình trạng tổn thương thận hoặc giảm chức năng lọc của thận (mức lọc cầu thận < 60 ml/phút/1,73 m²) kéo dài trên 3 tháng. Nguyên nhân thường gặp: đái tháo đường, tăng huyết áp, viêm cầu thận, sỏi thận, dùng thuốc không đúng.\nBệnh chia 5 giai đoạn; phát hiện và điều trị sớm giúp làm chậm tiến triển, trì hoãn việc phải lọc máu.",
+        symptoms: "• Giai đoạn sớm thường không có triệu chứng\n• Phù mi mắt, phù chân; nước tiểu nhiều bọt\n• Tiểu đêm, về sau tiểu ít dần\n• Mệt, da xanh (thiếu máu), chán ăn, buồn nôn, ngứa\n• Tăng huyết áp khó kiểm soát",
+        care: "• Kiểm soát chặt huyết áp và đường huyết theo mục tiêu bác sĩ đặt ra.\n• Ăn nhạt; lượng đạm, kali, phốt pho và nước uống theo tư vấn của bác sĩ/chuyên gia dinh dưỡng (tùy giai đoạn).\n• Không tự dùng thuốc giảm đau chống viêm (NSAID), thuốc nam, thực phẩm chức năng không rõ nguồn gốc.\n• Báo cho bác sĩ biết mình bị bệnh thận trước khi chụp thuốc cản quang hoặc dùng thuốc mới.\n• Bỏ thuốc lá, giữ cân nặng hợp lý, vận động vừa sức.\n• Tiêm phòng viêm gan B (đặc biệt khi chuẩn bị lọc máu) theo tư vấn.",
+        timeline: "• Bệnh mạn tính, theo dõi lâu dài.\n• Xét nghiệm creatinin/mức lọc cầu thận và albumin niệu theo giai đoạn: từ 1 lần/năm (giai đoạn sớm) đến mỗi 1–3 tháng (giai đoạn muộn).\n• Giai đoạn 4–5: được tư vấn chuẩn bị điều trị thay thế thận (chạy thận nhân tạo, lọc màng bụng, ghép thận).",
+        emergency: "• Khó thở, phù toàn thân tăng nhanh.\n• Tiểu rất ít hoặc không tiểu trong 12–24 giờ.\n• Yếu cơ, tim đập chậm hoặc không đều (nguy cơ tăng kali máu).\n• Lơ mơ, co giật, nôn nhiều.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán và điều trị bệnh thận mạn và một số bệnh lý thận – QĐ 2388/QĐ-BYT ngày 12/8/2024."
+      },
+      {
+        id: "tien-liet-tuyen",
+        name: "Tăng Sinh Lành Tính Tuyến Tiền Liệt (Phì đại tiền liệt tuyến)",
+        category: "Thận - Tiết niệu",
+        icd: "N40",
+        department: "Khoa Thận - Tiết niệu",
+        overview: "Tuyến tiền liệt to lên lành tính theo tuổi ở nam giới (thường trên 50 tuổi), chèn ép niệu đạo gây rối loạn đi tiểu (triệu chứng đường tiểu dưới). Đây không phải ung thư, nhưng cần khám để phân biệt với ung thư tuyến tiền liệt và đánh giá mức độ bằng thang điểm triệu chứng IPSS.\nĐiều trị tùy mức độ: theo dõi, dùng thuốc hoặc can thiệp/phẫu thuật.",
+        symptoms: "• Tiểu đêm nhiều lần, tiểu nhiều lần ban ngày\n• Tiểu khó, phải rặn, tia nước tiểu yếu, ngắt quãng\n• Cảm giác tiểu không hết, nhỏ giọt cuối dòng\n• Tiểu gấp, có lúc không nhịn được",
+        care: "• Uống thuốc đúng đơn; báo bác sĩ nếu chóng mặt khi đứng dậy.\n• Hạn chế uống nhiều nước trong 2 giờ trước khi ngủ; giảm cà phê, rượu bia.\n• Không nhịn tiểu lâu; tập đi tiểu đúng giờ.\n• Không tự dùng thuốc cảm cúm, chống dị ứng, thuốc thông mũi (dễ gây bí tiểu).\n• Phòng táo bón; vận động đều đặn.",
+        timeline: "• Khi bắt đầu dùng thuốc: tái khám sau khoảng 1–3 tháng để đánh giá hiệu quả.\n• Khi ổn định: tái khám định kỳ 6–12 tháng/lần.\n• Đánh giá lại điểm IPSS, siêu âm, lượng nước tiểu tồn lưu, PSA theo chỉ định.",
+        emergency: "• Bí tiểu hoàn toàn, căng tức bụng dưới, không tiểu được.\n• Tiểu ra máu nhiều, có máu cục.\n• Sốt, rét run kèm tiểu buốt, nước tiểu đục.\n→ Đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán và điều trị triệu chứng đường tiểu dưới do tăng sinh lành tính tuyến tiền liệt – QĐ 1531/QĐ-BYT ngày 24/3/2023."
+      },
+
+      // ---------------- HÔ HẤP ----------------
+      {
+        id: "copd",
+        name: "Bệnh Phổi Tắc Nghẽn Mạn Tính (COPD)",
+        category: "Hô hấp",
+        icd: "J44",
+        department: "Khoa Hô hấp",
+        overview: "Bệnh phổi tắc nghẽn mạn tính (BPTNMT) là bệnh hô hấp mạn tính có thể phòng và điều trị được, đặc trưng bởi tình trạng tắc nghẽn đường thở không hồi phục hoàn toàn, tiến triển dần. Nguyên nhân hàng đầu là hút thuốc lá, thuốc lào; ngoài ra khói bếp, bụi và khí độc nghề nghiệp.\nChẩn đoán xác định bằng đo chức năng hô hấp (hô hấp ký).",
+        symptoms: "• Ho, khạc đờm kéo dài (thường buổi sáng)\n• Khó thở tăng dần, nhất là khi gắng sức\n• Thở khò khè, nặng ngực\n• Hay có đợt cấp: ho, khó thở tăng, đờm nhiều, đổi màu",
+        care: "• Bỏ hẳn thuốc lá, thuốc lào – biện pháp quan trọng nhất.\n• Dùng thuốc xịt/hít đều mỗi ngày theo đơn; học đúng kỹ thuật dùng bình hít và mang theo khi tái khám để được kiểm tra.\n• Tiêm phòng cúm hằng năm và phế cầu theo tư vấn.\n• Tập thở (thở chúm môi, thở cơ hoành), đi bộ đều đặn; tham gia phục hồi chức năng hô hấp.\n• Tránh khói bếp than/củi, bụi; đeo khẩu trang.\n• Ăn đủ chất, chia bữa nhỏ nếu khó thở khi ăn.\n• Chỉ thở oxy tại nhà khi được bác sĩ chỉ định.",
+        timeline: "• Bệnh mạn tính, quản lý lâu dài.\n• Tái khám theo hẹn (thường mỗi tháng khi lĩnh thuốc); đo chức năng hô hấp ít nhất mỗi năm hoặc theo chỉ định.\n• Sau đợt cấp phải nhập viện: tái khám sớm trong khoảng 1–4 tuần.",
+        emergency: "• Khó thở tăng nhiều, nói không thành câu, phải ngồi cúi người ra trước để thở.\n• Môi, đầu ngón tay tím tái; vã mồ hôi.\n• Lơ mơ, ngủ gà, lú lẫn.\n• Sốt cao, đau ngực, dùng thuốc cắt cơn không đỡ.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán và điều trị bệnh phổi tắc nghẽn mạn tính – QĐ 2131/QĐ-BYT ngày 14/7/2026 (thay thế QĐ 2767/QĐ-BYT ngày 04/7/2023)."
+      },
+      {
+        id: "hen-phe-quan",
+        name: "Hen Phế Quản (người lớn và trẻ từ 12 tuổi)",
+        category: "Hô hấp",
+        icd: "J45",
+        department: "Khoa Hô hấp",
+        overview: "Hen phế quản là bệnh viêm mạn tính đường thở, làm phế quản tăng phản ứng với các tác nhân kích thích (bụi, phấn hoa, lông thú, khói, thời tiết lạnh, gắng sức…) gây co thắt, khó thở từng cơn có thể hồi phục.\nHen chưa chữa khỏi hẳn nhưng có thể kiểm soát tốt để sinh hoạt, làm việc bình thường.",
+        symptoms: "• Khó thở từng cơn, thở rít, khò khè\n• Ho, nặng ngực, thường về đêm hoặc sáng sớm\n• Triệu chứng xuất hiện khi tiếp xúc dị nguyên, gắng sức, thay đổi thời tiết\n• Giữa các cơn có thể hoàn toàn bình thường",
+        care: "• Dùng thuốc dự phòng (kiểm soát hen) đều đặn theo đơn, kể cả khi không có triệu chứng.\n• Luôn mang theo thuốc cắt cơn; học đúng kỹ thuật dùng bình xịt/bình hít.\n• Có “Kế hoạch hành động hen” bằng văn bản do bác sĩ hướng dẫn.\n• Tránh yếu tố kích phát: khói thuốc, bụi, lông thú, nấm mốc, khói nhang; giữ ấm khi trời lạnh.\n• Tiêm phòng cúm hằng năm theo tư vấn.\n• Không tự ý ngừng thuốc hoặc tự mua thuốc uống chứa corticoid.",
+        timeline: "• Tái khám sau 1–3 tháng khi bắt đầu hoặc điều chỉnh thuốc; sau đó mỗi 3–12 tháng tùy mức độ kiểm soát hen.\n• Sau đợt cấp: tái khám trong vòng 1 tuần.\n• Đo chức năng hô hấp định kỳ theo chỉ định.",
+        emergency: "• Khó thở nặng, nói từng từ, không nằm được.\n• Đã dùng thuốc cắt cơn nhưng không đỡ hoặc phải dùng liên tục.\n• Môi tím, vã mồ hôi, lơ mơ.\n→ Gọi 115 hoặc đến ngay khoa Cấp cứu; trong lúc chờ, tiếp tục dùng thuốc cắt cơn theo Kế hoạch hành động hen.",
+        ref: "Hướng dẫn chẩn đoán và điều trị hen phế quản người lớn và trẻ em ≥ 12 tuổi – QĐ 1851/QĐ-BYT ngày 24/4/2020; Quy trình lâm sàng chẩn đoán và điều trị hen phế quản – QĐ 5850/QĐ-BYT năm 2021."
+      },
+
+      // ---------------- CƠ XƯƠNG KHỚP ----------------
+      {
+        id: "gut",
+        name: "Bệnh Gút (Gout)",
+        category: "Cơ xương khớp",
+        icd: "M10",
+        department: "Khoa Cơ xương khớp",
+        overview: "Bệnh gút là bệnh viêm khớp do rối loạn chuyển hóa: acid uric trong máu tăng cao, lắng đọng thành tinh thể urat ở khớp và mô quanh khớp. Bệnh hay gặp ở nam giới tuổi trung niên, liên quan đến rượu bia, ăn nhiều đạm, thừa cân.\nNếu không điều trị đúng, bệnh tiến triển thành gút mạn với hạt tophi, biến dạng khớp, sỏi thận và tổn thương thận.",
+        symptoms: "• Cơn đau khớp dữ dội, đột ngột, thường về đêm; khớp sưng, nóng, đỏ\n• Hay gặp ở khớp ngón chân cái, cổ chân, gối\n• Cơn tự giảm sau vài ngày đến 1–2 tuần nhưng hay tái phát\n• Giai đoạn mạn: nổi cục (hạt tophi) quanh khớp, vành tai; khớp biến dạng",
+        care: "• Dùng thuốc hạ acid uric đều đặn lâu dài nếu được chỉ định; không tự ngừng khi hết đau.\n• Hạn chế rượu bia (đặc biệt là bia), nội tạng động vật, thịt đỏ, hải sản; tránh nước ngọt có đường.\n• Uống đủ nước (khoảng 2 lít/ngày nếu không có bệnh tim, thận cần hạn chế nước).\n• Giảm cân từ từ nếu thừa cân; vận động đều đặn.\n• Không tự dùng thuốc giảm đau, thuốc có corticoid, “thuốc gia truyền” không rõ nguồn gốc.",
+        timeline: "• Trong cơn cấp: điều trị chống viêm, thường đỡ sau vài ngày.\n• Khi bắt đầu thuốc hạ acid uric: tái khám và xét nghiệm acid uric theo hẹn để chỉnh liều; khi ổn định 3–6 tháng/lần.\n• Kiểm tra chức năng thận, đường huyết, mỡ máu định kỳ.",
+        emergency: "• Khớp sưng nóng đỏ kèm sốt cao, rét run (cần loại trừ nhiễm khuẩn khớp).\n• Đau quặn thắt lưng, tiểu ra máu, tiểu ít.\n• Mới dùng thuốc hạ acid uric mà nổi ban, phỏng rộp da, loét miệng, sốt (dị ứng thuốc nặng) → ngừng thuốc và đến viện ngay.\n→ Đến ngay khoa Cấp cứu.",
+        ref: "Hướng dẫn chẩn đoán và điều trị các bệnh cơ xương khớp – QĐ 361/QĐ-BYT ngày 25/01/2014."
+      }
     ];
 
     function setupMainQR() {
@@ -112,6 +316,8 @@
       const grid = document.getElementById('diseaseGrid');
       grid.innerHTML = '';
 
+      document.getElementById('emptyState').classList.toggle('hidden', data.length > 0);
+
       data.forEach((item, index) => {
         const diseaseUrl = `${window.location.href.split('?')[0]}?id=${item.id}`;
         const qrContainerId = `qr-box-${index}`;
@@ -121,6 +327,7 @@
         card.innerHTML = `
           <div>
             <span class="text-[11px] font-bold text-blue-600 bg-blue-100 px-2 py-0.5 rounded">${item.category}</span>
+            <span class="text-[11px] font-semibold text-slate-600 bg-slate-200 px-2 py-0.5 rounded ml-1">ICD-10: ${item.icd}</span>
             <h3 class="text-base font-bold text-slate-800 mt-2">${item.name}</h3>
             <p class="text-xs text-slate-500 mt-1 line-clamp-2">${item.symptoms}</p>
           </div>
@@ -136,27 +343,45 @@
         `;
         grid.appendChild(card);
 
-        setTimeout(() => {
-          const el = document.getElementById(qrContainerId);
-          if(el) new QRCode(el, { text: diseaseUrl, width: 52, height: 52 });
-        }, 50);
+        // Vẽ QR ngay trên phần tử của thẻ này (không dùng setTimeout theo id chung,
+        // tránh vẽ nhầm/chồng 2 mã QR khi người dùng gõ tìm kiếm nhanh).
+        new QRCode(card.querySelector('#' + qrContainerId), { text: diseaseUrl, width: 52, height: 52 });
       });
     }
 
+    // Bỏ dấu tiếng Việt để tìm kiếm được cả khi gõ không dấu
+    function normalizeText(s) {
+      return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+    }
+
     function filterData() {
-      const search = document.getElementById('searchInput').value.toLowerCase();
+      const raw = document.getElementById('searchInput').value;
       const cat = document.getElementById('categoryFilter').value;
-      const filtered = diseases.filter(d => 
-        (d.name.toLowerCase().includes(search) || d.symptoms.toLowerCase().includes(search)) &&
-        (cat === 'ALL' || d.category === cat)
-      );
-      renderList(filtered);
+      const lower = s => (s || '').normalize('NFC').toLowerCase().trim();
+      // Gõ có dấu → so khớp có dấu (chính xác); gõ không dấu → so khớp bỏ dấu
+      const typedWithAccent = normalizeText(raw) !== lower(raw);
+      const prep = typedWithAccent ? lower : normalizeText;
+      const q = prep(raw);
+
+      const results = diseases
+        .filter(d => cat === 'ALL' || d.category === cat)
+        .map(d => ({ d, score: !q ? 1
+          : prep(d.name + ' ' + d.icd).includes(q) ? 2            // khớp tên / mã ICD: ưu tiên lên đầu
+          : prep(d.symptoms + ' ' + d.overview).includes(q) ? 1    // khớp triệu chứng / tổng quan
+          : 0 }))
+        .filter(x => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .map(x => x.d);
+      renderList(results);
     }
 
     function openModal(id) {
       const item = diseases.find(d => d.id === id);
       if(!item) return;
       document.getElementById('mCategory').innerText = item.category;
+      document.getElementById('mIcd').innerText = 'ICD-10: ' + (item.icd || '');
+      document.getElementById('mRef').innerText = (item.ref || '') + ' Cập nhật: ' + LAST_UPDATED + '.';
       document.getElementById('mName').innerText = item.name;
       document.getElementById('mOverview').innerText = item.overview;
       document.getElementById('mSymptoms').innerText = item.symptoms;
@@ -172,6 +397,7 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       setupMainQR();
+      document.getElementById('lastUpdated').innerText = 'Cập nhật: ' + LAST_UPDATED + '.';
       renderList(diseases);
       const diseaseId = new URLSearchParams(window.location.search).get('id');
       if (diseaseId) openModal(diseaseId);
